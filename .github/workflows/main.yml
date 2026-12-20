@@ -1,0 +1,34 @@
+name: Build PS2 ELF (CS 1.6 Surf Base)
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build-ps2:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Compilar ELF con PS2SDK (ps2dev/ps2dev)
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/src" \
+            -w /src \
+            ps2dev/ps2dev:latest \
+            sh -c "make clean && make && chmod 644 cs16_surf.elf"
+
+      - name: Verificar tamaño del ELF
+        run: ls -lh cs16_surf.elf
+
+      - name: Subir artifact cs16_surf.elf para USB / uLaunchELF
+        uses: actions/upload-artifact@v4
+        with:
+          name: cs16_surf-ps2-elf
+          path: cs16_surf.elf
+          retention-days: 30
