@@ -9,8 +9,11 @@
  *  - Mapa Surf en el cielo: 10 rampas finas curvadas (Bezier) + deck + meta
  *  - Motor real CS 1.6 / Half-Life (100 Hz fijo, PM_FlyMove 4 planos,
  *    PM_StartGravity/FinishGravity, PM_AirAccelerate 100, sin demo/ejemplo)
- *  - Cuchillo Karambit curvado estilo CS2 optimizado sin manos (~136 tris,
- *    anillo trasero, mango ergonomico y hoja en garra azul acero)
+ *  - Manos tacticas gemelas a referencia: mangas azul pizarra con puno,
+ *    guantes oliva-carbon con protector de nudillos de 4 lomos, dedos
+ *    articulados (3 falanges c/u + almohadillas) y pulgar
+ *  - Karambit plateado facetado (anillo octogonal izquierdo, empuñadura
+ *    oscura estriada y hoja curva en garra gris/plata)
  *  - Animaciones suaves: idle/bob, lag/inclinacion surf, ataque (R1/Cuadrado),
  *    giro en el anillo al inspeccionar (Triangulo/L1)
  *  - DualShock 2 no-bloqueante (no se cuelga si falta o se desconecta el mando)
@@ -527,7 +530,7 @@ static void build_surf_world(void) {
 }
 
 /* ============================================================================
- * Viewmodel Puro en Codigo C: Karambit CS2 optimizado (sin manos)
+ * Viewmodel Puro en Codigo C: Manos tacticas + dedos + Karambit plateado
  * ============================================================================ */
 typedef struct {
     Vec3  offset;
@@ -567,14 +570,118 @@ static qword_t *emit_vm_quad(qword_t *q, Vec3 a, Vec3 b, Vec3 c, Vec3 d,
 }
 
 /* ============================================================================
- * Cuchillo KARAMBIT CS2 optimizado (SIN MANOS -> ultra rapido a 60 FPS!)
- * ~136 triangulos: anillo trasero, mango curvo G10 y garra azul acero.
+ * Manos tacticas + Dedos articulados + KARAMBIT PLATEADO FACETADO (PS2 C99)
+ * Gemelo low-poly exacto de la foto de referencia (~480 tris -> 60 FPS fijos).
  * ============================================================================ */
+static qword_t *emit_vm_box(qword_t *q, Vec3 center, Vec3 half, Vec3 rot,
+                            const VMTransform *t, ColorRGB col_top, ColorRGB col_side) {
+    Vec3 c[8] = {
+        v3(-half.x,  half.y, -half.z), v3( half.x,  half.y, -half.z),
+        v3( half.x,  half.y,  half.z), v3(-half.x,  half.y,  half.z),
+        v3(-half.x, -half.y, -half.z), v3( half.x, -half.y, -half.z),
+        v3( half.x, -half.y,  half.z), v3(-half.x, -half.y,  half.z)
+    };
+    for (int i = 0; i < 8; i++) {
+        c[i] = v3_rot_z(c[i], rot.z);
+        c[i] = v3_rot_x(c[i], rot.x);
+        c[i] = v3_rot_y(c[i], rot.y);
+        c[i] = v3_add(c[i], center);
+    }
+    q = emit_vm_quad(q, c[0], c[1], c[2], c[3], t, col_top, 0);
+    q = emit_vm_quad(q, c[5], c[4], c[7], c[6], t, col_side, 0);
+    q = emit_vm_quad(q, c[4], c[5], c[1], c[0], t, col_side, 0);
+    q = emit_vm_quad(q, c[6], c[7], c[3], c[2], t, col_side, 0);
+    q = emit_vm_quad(q, c[7], c[4], c[0], c[3], t, col_side, 0);
+    q = emit_vm_quad(q, c[5], c[6], c[2], c[1], t, col_side, 0);
+    return q;
+}
+
+static qword_t *emit_vm_seg(qword_t *q, Vec3 a, Vec3 b, float w, float h,
+                            const VMTransform *t, ColorRGB col_top, ColorRGB col_side,
+                            int add_pad, ColorRGB pad_col) {
+    Vec3 d = v3_sub(b, a);
+    float len = sqrtf(v3_dot(d, d));
+    if (len < 0.001f) return q;
+    Vec3 dir = v3_scale(d, 1.0f / len);
+    Vec3 up = fabsf(dir.y) > 0.9f ? v3(0.0f, 0.0f, 1.0f) : v3(0.0f, 1.0f, 0.0f);
+    Vec3 rx = v3_norm(v3_cross(up, dir));
+    Vec3 ry = v3_cross(dir, rx);
+
+    Vec3 a0 = v3_add(v3_add(a, v3_scale(rx, -w)), v3_scale(ry,  h));
+    Vec3 a1 = v3_add(v3_add(a, v3_scale(rx,  w)), v3_scale(ry,  h));
+    Vec3 a2 = v3_add(v3_add(a, v3_scale(rx,  w)), v3_scale(ry, -h));
+    Vec3 a3 = v3_add(v3_add(a, v3_scale(rx, -w)), v3_scale(ry, -h));
+
+    Vec3 b0 = v3_add(v3_add(b, v3_scale(rx, -w * 0.88f)), v3_scale(ry,  h * 0.88f));
+    Vec3 b1 = v3_add(v3_add(b, v3_scale(rx,  w * 0.88f)), v3_scale(ry,  h * 0.88f));
+    Vec3 b2 = v3_add(v3_add(b, v3_scale(rx,  w * 0.88f)), v3_scale(ry, -h * 0.88f));
+    Vec3 b3 = v3_add(v3_add(b, v3_scale(rx, -w * 0.88f)), v3_scale(ry, -h * 0.88f));
+
+    q = emit_vm_quad(q, a0, a1, b1, b0, t, col_top, 0);
+    q = emit_vm_quad(q, a2, a3, b3, b2, t, col_side, 0);
+    q = emit_vm_quad(q, a1, a2, b2, b1, t, col_side, 0);
+    q = emit_vm_quad(q, a3, a0, b0, b3, t, col_side, 0);
+    q = emit_vm_quad(q, b0, b1, b2, b3, t, col_top, 0);
+
+    if (add_pad) {
+        Vec3 pm = v3_add(v3_scale(v3_add(a, b), 0.5f), v3_scale(ry, h * 1.15f));
+        Vec3 p0 = v3_add(v3_add(pm, v3_scale(rx, -w * 0.72f)), v3_scale(dir, -len * 0.24f));
+        Vec3 p1 = v3_add(v3_add(pm, v3_scale(rx,  w * 0.72f)), v3_scale(dir, -len * 0.24f));
+        Vec3 p2 = v3_add(v3_add(pm, v3_scale(rx,  w * 0.72f)), v3_scale(dir,  len * 0.24f));
+        Vec3 p3 = v3_add(v3_add(pm, v3_scale(rx, -w * 0.72f)), v3_scale(dir,  len * 0.24f));
+        q = emit_vm_quad(q, p0, p1, p2, p3, t, pad_col, 0);
+    }
+    return q;
+}
+
+static qword_t *emit_vm_finger(qword_t *q, Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3,
+                               float r, const VMTransform *t,
+                               ColorRGB glove, ColorRGB pad, ColorRGB armor, int armored) {
+    q = emit_vm_seg(q, p0, p1, r, r * 0.85f, t, glove, glove, armored, armor);
+    q = emit_vm_seg(q, p1, p2, r * 0.88f, r * 0.76f, t, glove, glove, armored, armor);
+    q = emit_vm_seg(q, p2, p3, r * 0.78f, r * 0.68f, t, pad, glove, 0, armor);
+    return q;
+}
+
+static qword_t *emit_glove_base(qword_t *q, int is_right, const VMTransform *t) {
+    float s = is_right ? 1.0f : -1.0f;
+    ColorRGB sleeve_c  = {  56,  65,  77 }; /* manga azul pizarra */
+    ColorRGB cuff_c    = {  69,  79,  93 }; /* puno doblado */
+    ColorRGB glove_c   = {  61,  66,  57 }; /* guante oliva-carbon */
+    ColorRGB glove_dk  = {  38,  42,  35 }; /* costuras / malla oscura */
+    ColorRGB pad_c     = {  79,  85,  73 }; /* correa / refuerzo verde */
+    ColorRGB knuckle_c = {  59,  63,  61 }; /* protector duro nudillos */
+
+    /* Manga + puno doblado saliendo de las esquinas inferiores */
+    q = emit_vm_seg(q, v3(s * 0.06f, -0.04f, -0.12f), v3(s * 0.24f, -0.16f, -0.39f),
+                    0.064f, 0.052f, t, sleeve_c, glove_dk, 0, knuckle_c);
+    q = emit_vm_seg(q, v3(s * 0.03f, -0.02f, -0.07f), v3(s * 0.09f, -0.06f, -0.15f),
+                    0.058f, 0.046f, t, cuff_c, sleeve_c, 0, knuckle_c);
+
+    /* Palma / dorso del guante oliva + correa velcro */
+    q = emit_vm_box(q, v3(0.0f, -0.004f, -0.012f), v3(0.057f, 0.021f, 0.056f),
+                    v3(-0.08f, -s * 0.14f, -s * 0.12f), t, glove_c, glove_dk);
+    q = emit_vm_box(q, v3(s * 0.008f, 0.015f, -0.048f), v3(0.053f, 0.009f, 0.017f),
+                    v3(-0.12f, -s * 0.14f, -s * 0.10f), t, pad_c, glove_dk);
+
+    /* Carcasa dura de 4 nudillos */
+    q = emit_vm_box(q, v3(-s * 0.004f, 0.020f, 0.024f), v3(0.056f, 0.012f, 0.022f),
+                    v3(-0.12f, -s * 0.12f, -s * 0.10f), t, knuckle_c, glove_dk);
+    for (int i = 0; i < 4; i++) {
+        float hx = -0.040f + (float)i * 0.0265f;
+        float hy = (i == 1 || i == 2) ? 0.029f : 0.025f;
+        q = emit_vm_box(q, v3(hx, hy, 0.026f), v3(0.011f, 0.009f, 0.014f),
+                        v3(0.0f, 0.0f, 0.0f), t, knuckle_c, glove_c);
+    }
+    return q;
+}
+
 static Vec3 vm_rot_ring(Vec3 p, float rx, float ry, float ang_z) {
-    /* Giro exacto alrededor del centro del anillo para inspeccion real CS2 */
     p.x -= rx;
     p.y -= ry;
     p = v3_rot_z(p, ang_z);
+    p.x += rx;
+    p.y += ry;
     return p;
 }
 
@@ -599,124 +706,136 @@ static qword_t *emit_vm_quad_ring(qword_t *q, Vec3 a, Vec3 b, Vec3 c, Vec3 d,
 static qword_t *render_knife_and_hands(qword_t *q, float time_s, float speed,
                                        float bank, float yaw_lag,
                                        float slash_t, float inspect_t) {
-    ColorRGB blade_out = {  72, 128, 212 }; /* acero azul Doppler brillante */
-    ColorRGB blade_in  = {  34,  56, 102 }; /* bisel interior cobalto oscuro */
-    ColorRGB edge_hi   = { 214, 232, 252 }; /* filo espejo plateado */
-    ColorRGB grip_c    = {  32,  36,  44 }; /* cachas negras G10 */
-    ColorRGB metal_c   = {  68,  78,  94 }; /* anillo y liner gunmetal */
-    ColorRGB pin_c     = { 176, 190, 208 }; /* perno pivote plateado */
+    ColorRGB glove_c   = {  61,  66,  57 };
+    ColorRGB pad_c     = {  79,  85,  73 };
+    ColorRGB armor_c   = {  59,  63,  61 };
+    ColorRGB blade_lt  = { 226, 232, 238 }; /* faceta plateada clara */
+    ColorRGB blade_mid = { 178, 188, 198 }; /* faceta gris satinada */
+    ColorRGB blade_dk  = { 108, 118, 128 }; /* bisel oscuro */
+    ColorRGB edge_hi   = { 244, 248, 252 }; /* filo brillante */
+    ColorRGB grip_c    = {  48,  52,  56 }; /* mango oscuro */
+    ColorRGB ring_c    = { 114, 122, 132 }; /* anillo octogonal */
 
-    const float RING_CX = -0.145f;
-    const float RING_CY = -0.052f;
-
-    float bob_x = sinf(time_s * 1.9f) * 0.008f + clampf(yaw_lag * 0.018f, -0.025f, 0.025f);
-    float bob_y = cosf(time_s * 3.8f) * 0.006f - clampf(speed * 0.00028f, 0.0f, 0.020f);
+    float bob_x = sinf(time_s * 1.9f) * 0.006f + clampf(yaw_lag * 0.014f, -0.022f, 0.022f);
+    float bob_y = cosf(time_s * 3.8f) * 0.005f - clampf(speed * 0.00024f, 0.0f, 0.018f);
     float slash_ang = sinf(slash_t * PI_F);
     float insp_ease = sinf(inspect_t * PI_F);
-    /* Giro completo 360 sobre el anillo al inspeccionar */
-    float spin_z = inspect_t * (PI_F * 2.0f) + slash_ang * 0.45f;
+    float spin_z = inspect_t * (PI_F * 2.0f) + slash_ang * 0.35f;
 
-    VMTransform kt;
-    kt.offset = v3(0.18f + bob_x - slash_ang * 0.14f - insp_ease * 0.09f,
-                   -0.17f + bob_y + slash_ang * 0.06f + insp_ease * 0.08f,
-                   0.52f - slash_ang * 0.06f - insp_ease * 0.04f);
-    kt.pitch =  0.08f + slash_ang * 0.42f + insp_ease * 0.12f;
-    kt.yaw   = -0.24f - slash_ang * 0.65f + insp_ease * 0.32f;
-    kt.roll  =  0.10f + bank * 0.28f - slash_ang * 0.55f;
+    /* --- MANO IZQUIERDA (abierta alcanzando hacia el centro-derecha) --- */
+    VMTransform lt;
+    lt.offset = v3(-0.255f + bob_x * 0.8f + insp_ease * 0.04f,
+                   -0.195f + bob_y + insp_ease * 0.03f,
+                    0.57f - insp_ease * 0.02f);
+    lt.pitch = -0.18f - insp_ease * 0.08f;
+    lt.yaw   =  0.16f - insp_ease * 0.12f;
+    lt.roll  = -0.06f + bank * 0.18f;
 
-    /* 1. Anillo trasero del dedo indice (8 segmentos ultraligeros) */
+    q = emit_glove_base(q, 0, &lt);
+    /* 4 dedos articulados + pulgar abierto (Z invertido respecto a Three.js!) */
+    q = emit_vm_finger(q, v3( 0.038f, 0.012f, 0.042f), v3( 0.082f, 0.020f, 0.072f),
+                          v3( 0.124f, 0.014f, 0.094f), v3( 0.156f, 0.000f, 0.108f),
+                          0.0135f, &lt, glove_c, pad_c, armor_c, 1);
+    q = emit_vm_finger(q, v3( 0.018f, 0.012f, 0.048f), v3( 0.056f, 0.012f, 0.084f),
+                          v3( 0.094f, 0.002f, 0.108f), v3( 0.124f,-0.015f, 0.122f),
+                          0.0138f, &lt, glove_c, pad_c, armor_c, 1);
+    q = emit_vm_finger(q, v3(-0.006f, 0.008f, 0.048f), v3( 0.028f, 0.004f, 0.082f),
+                          v3( 0.062f,-0.009f, 0.104f), v3( 0.088f,-0.026f, 0.116f),
+                          0.0128f, &lt, glove_c, pad_c, armor_c, 1);
+    q = emit_vm_finger(q, v3(-0.030f, 0.002f, 0.044f), v3( 0.000f,-0.006f, 0.072f),
+                          v3( 0.028f,-0.020f, 0.090f), v3( 0.050f,-0.034f, 0.100f),
+                          0.0112f, &lt, glove_c, pad_c, armor_c, 1);
+    q = emit_vm_finger(q, v3( 0.046f,-0.016f,-0.016f), v3( 0.086f,-0.040f, 0.004f),
+                          v3( 0.122f,-0.054f, 0.026f), v3( 0.148f,-0.056f, 0.044f),
+                          0.0162f, &lt, glove_c, pad_c, armor_c, 0);
+
+    /* --- MANO DERECHA (puno cerrado sosteniendo el Karambit) --- */
+    VMTransform rt;
+    rt.offset = v3( 0.195f + bob_x - slash_ang * 0.12f - insp_ease * 0.04f,
+                   -0.190f + bob_y + slash_ang * 0.05f + insp_ease * 0.05f,
+                    0.55f - slash_ang * 0.05f - insp_ease * 0.03f);
+    rt.pitch = -0.16f + slash_ang * 0.38f - insp_ease * 0.10f;
+    rt.yaw   = -0.10f - slash_ang * 0.45f - insp_ease * 0.16f;
+    rt.roll  =  0.04f + bank * 0.22f - slash_ang * 0.42f;
+
+    q = emit_glove_base(q, 1, &rt);
+    q = emit_vm_finger(q, v3(-0.040f, 0.014f, 0.040f), v3(-0.064f, 0.008f, 0.074f),
+                          v3(-0.068f,-0.022f, 0.086f), v3(-0.052f,-0.048f, 0.064f),
+                          0.0142f, &rt, glove_c, pad_c, armor_c, 1);
+    q = emit_vm_finger(q, v3(-0.014f, 0.014f, 0.046f), v3(-0.032f, 0.005f, 0.082f),
+                          v3(-0.032f,-0.026f, 0.092f), v3(-0.018f,-0.052f, 0.066f),
+                          0.0144f, &rt, glove_c, pad_c, armor_c, 1);
+    q = emit_vm_finger(q, v3( 0.014f, 0.010f, 0.046f), v3( 0.000f,-0.002f, 0.080f),
+                          v3( 0.000f,-0.032f, 0.088f), v3( 0.012f,-0.056f, 0.062f),
+                          0.0136f, &rt, glove_c, pad_c, armor_c, 1);
+    q = emit_vm_finger(q, v3( 0.040f, 0.002f, 0.040f), v3( 0.032f,-0.012f, 0.070f),
+                          v3( 0.032f,-0.038f, 0.076f), v3( 0.040f,-0.058f, 0.054f),
+                          0.0120f, &rt, glove_c, pad_c, armor_c, 1);
+    q = emit_vm_finger(q, v3(-0.046f,-0.022f,-0.012f), v3(-0.078f,-0.042f, 0.018f),
+                          v3(-0.074f,-0.058f, 0.048f), v3(-0.046f,-0.060f, 0.062f),
+                          0.0160f, &rt, glove_c, pad_c, armor_c, 0);
+
+    /* --- KARAMBIT PLATEADO FACETADO (anillo octogonal IZQ, garra DER-ARRIBA) --- */
     {
-        const int segs = 8;
-        const float r_in = 0.023f, r_out = 0.041f, hz = 0.0072f;
-        for (int i = 0; i < segs; i++) {
-            float a0 = ((float)i / (float)segs) * PI_F * 2.0f;
-            float a1 = ((float)(i + 1) / (float)segs) * PI_F * 2.0f;
+        const float RX = -0.105f, RY = -0.012f, KZ = 0.056f;
+        /* 1. Anillo octogonal afilado */
+        const float r_in = 0.026f, r_out = 0.046f, hz = 0.009f;
+        for (int i = 0; i < 8; i++) {
+            float a0 = ((float)i / 8.0f) * PI_F * 2.0f + PI_F / 8.0f;
+            float a1 = ((float)(i + 1) / 8.0f) * PI_F * 2.0f + PI_F / 8.0f;
             float c0 = cosf(a0), s0 = sinf(a0), c1 = cosf(a1), s1 = sinf(a1);
-
-            Vec3 i0f = v3(RING_CX + c0 * r_in,  RING_CY + s0 * r_in,   hz);
-            Vec3 i1f = v3(RING_CX + c1 * r_in,  RING_CY + s1 * r_in,   hz);
-            Vec3 o0f = v3(RING_CX + c0 * r_out, RING_CY + s0 * r_out,  hz);
-            Vec3 o1f = v3(RING_CX + c1 * r_out, RING_CY + s1 * r_out,  hz);
-            Vec3 o0b = v3(RING_CX + c0 * r_out, RING_CY + s0 * r_out, -hz);
-            Vec3 o1b = v3(RING_CX + c1 * r_out, RING_CY + s1 * r_out, -hz);
-
-            q = emit_vm_quad_ring(q, i0f, o0f, o1f, i1f, RING_CX, RING_CY, spin_z, &kt, metal_c);
-            q = emit_vm_quad_ring(q, o0f, o0b, o1b, o1f, RING_CX, RING_CY, spin_z, &kt, metal_c);
+            Vec3 i0f = v3(RX + c0 * r_in,  RY + s0 * r_in,  KZ - hz);
+            Vec3 i1f = v3(RX + c1 * r_in,  RY + s1 * r_in,  KZ - hz);
+            Vec3 o0f = v3(RX + c0 * r_out, RY + s0 * r_out, KZ - hz);
+            Vec3 o1f = v3(RX + c1 * r_out, RY + s1 * r_out, KZ - hz);
+            Vec3 o0b = v3(o0f.x, o0f.y, KZ + hz);
+            Vec3 o1b = v3(o1f.x, o1f.y, KZ + hz);
+            q = emit_vm_quad_ring(q, i0f, o0f, o1f, i1f, RX, RY, spin_z, &rt, ring_c);
+            q = emit_vm_quad_ring(q, o0f, o0b, o1b, o1f, RX, RY, spin_z, &rt, blade_dk);
         }
-    }
 
-    /* 2. Mango curvo ergonomico con muescas para dedos */
-    {
-        const float hs[5][2] = {
-            {-0.120f,-0.018f}, {-0.074f, 0.025f}, {-0.024f, 0.044f}, {0.022f, 0.046f}, {0.056f, 0.041f}
-        };
-        const float hb[5][2] = {
-            {-0.106f,-0.066f}, {-0.062f,-0.036f}, {-0.020f,-0.019f}, {0.018f,-0.012f}, {0.046f,-0.002f}
-        };
-        const float hz = 0.0115f;
-        for (int i = 0; i < 4; i++) {
-            Vec3 s0f = v3(hs[i][0],   hs[i][1],   hz);
-            Vec3 s1f = v3(hs[i+1][0], hs[i+1][1], hz);
-            Vec3 b0f = v3(hb[i][0],   hb[i][1],   hz);
-            Vec3 b1f = v3(hb[i+1][0], hb[i+1][1], hz);
-            Vec3 s0b = v3(hs[i][0],   hs[i][1],  -hz);
-            Vec3 s1b = v3(hs[i+1][0], hs[i+1][1],-hz);
-            Vec3 b0b = v3(hb[i][0],   hb[i][1],  -hz);
-            Vec3 b1b = v3(hb[i+1][0], hb[i+1][1],-hz);
+        /* 2. Mango oscuro y virola acanalada saliendo a la derecha del puno */
+        q = emit_vm_quad_ring(q, v3(-0.082f, -0.044f, KZ - 0.011f), v3(0.095f, -0.036f, KZ - 0.011f),
+                              v3(0.095f,  0.008f, KZ - 0.011f), v3(-0.082f, 0.000f, KZ - 0.011f),
+                              RX, RY, spin_z, &rt, grip_c);
+        q = emit_vm_quad_ring(q, v3(0.056f, -0.048f, KZ - 0.012f), v3(0.112f, -0.038f, KZ - 0.012f),
+                              v3(0.104f,  0.018f, KZ - 0.012f), v3(0.052f,  0.006f, KZ - 0.012f),
+                              RX, RY, spin_z, &rt, grip_c);
 
-            q = emit_vm_quad_ring(q, b0f, b1f, s1f, s0f, RING_CX, RING_CY, spin_z, &kt, grip_c);
-            q = emit_vm_quad_ring(q, s0b, s1b, b1b, b0b, RING_CX, RING_CY, spin_z, &kt, grip_c);
-            q = emit_vm_quad_ring(q, s0f, s1f, s1b, s0b, RING_CX, RING_CY, spin_z, &kt, metal_c);
-            q = emit_vm_quad_ring(q, b0b, b1b, b1f, b0f, RING_CX, RING_CY, spin_z, &kt, metal_c);
-        }
-        /* Perno pivote metalico brillante */
-        Vec3 pf0 = v3(0.018f, 0.012f, hz + 0.001f), pf1 = v3(0.031f, 0.012f, hz + 0.001f);
-        Vec3 pf2 = v3(0.031f, 0.025f, hz + 0.001f), pf3 = v3(0.018f, 0.025f, hz + 0.001f);
-        q = emit_vm_quad_ring(q, pf0, pf1, pf2, pf3, RING_CX, RING_CY, spin_z, &kt, pin_c);
-    }
-
-    /* 3. Hoja curva en garra (Karambit Blue-Steel / Doppler en diamante!) */
-    {
+        /* 3. Hoja curva plateada/gris con facetas en diamante (identica a la foto!) */
         const float bo[6][2] = {
-            {0.046f,-0.002f}, {0.106f,-0.010f}, {0.168f, 0.016f},
-            {0.214f, 0.072f}, {0.218f, 0.142f}, {0.184f, 0.198f}
+            {0.095f,-0.042f}, {0.145f,-0.044f}, {0.194f,-0.026f},
+            {0.232f, 0.010f}, {0.252f, 0.062f}, {0.246f, 0.118f}
         };
         const float bi[6][2] = {
-            {0.056f, 0.041f}, {0.098f, 0.033f}, {0.144f, 0.050f},
-            {0.178f, 0.090f}, {0.182f, 0.142f}, {0.168f, 0.184f}
+            {0.092f, 0.012f}, {0.132f, 0.006f}, {0.168f, 0.016f},
+            {0.196f, 0.042f}, {0.214f, 0.082f}, {0.220f, 0.122f}
         };
-        const Vec3 tip = v3(0.138f, 0.222f, 0.0f);
+        const Vec3 tip = v3(0.216f, 0.166f, KZ);
 
         for (int i = 0; i < 5; i++) {
-            float t0 = (float)i / 6.0f, t1 = (float)(i + 1) / 6.0f;
-            float z0 = 0.0080f * (1.0f - t0 * 0.55f);
-            float z1 = 0.0080f * (1.0f - t1 * 0.55f);
+            float z0 = 0.009f * (1.0f - (float)i * 0.10f);
+            float z1 = 0.009f * (1.0f - (float)(i + 1) * 0.10f);
+            Vec3 o0 = v3(bo[i][0],   bo[i][1],   KZ);
+            Vec3 o1 = v3(bo[i+1][0], bo[i+1][1], KZ);
+            Vec3 n0 = v3(bi[i][0],   bi[i][1],   KZ);
+            Vec3 n1 = v3(bi[i+1][0], bi[i+1][1], KZ);
+            Vec3 r0 = v3(o0.x * 0.52f + n0.x * 0.48f, o0.y * 0.52f + n0.y * 0.48f, KZ - z0);
+            Vec3 r1 = v3(o1.x * 0.52f + n1.x * 0.48f, o1.y * 0.52f + n1.y * 0.48f, KZ - z1);
 
-            Vec3 o0 = v3(bo[i][0],   bo[i][1],   0.0f);
-            Vec3 o1 = v3(bo[i+1][0], bo[i+1][1], 0.0f);
-            Vec3 n0 = v3(bi[i][0],   bi[i][1],   0.0f);
-            Vec3 n1 = v3(bi[i+1][0], bi[i+1][1], 0.0f);
-            Vec3 r0f = v3(o0.x * 0.58f + n0.x * 0.42f, o0.y * 0.58f + n0.y * 0.42f,  z0);
-            Vec3 r1f = v3(o1.x * 0.58f + n1.x * 0.42f, o1.y * 0.58f + n1.y * 0.42f,  z1);
-            Vec3 r0b = v3(r0f.x, r0f.y, -z0);
-            Vec3 r1b = v3(r1f.x, r1f.y, -z1);
+            ColorRGB ca = (i % 2 == 0) ? blade_lt : blade_mid;
+            ColorRGB cb = (i % 2 == 0) ? blade_mid : blade_lt;
+            ColorRGB ce = (i >= 2) ? edge_hi : blade_dk;
 
-            /* Lado frontal y trasero en dos tonos + brillo de filo */
-            q = emit_vm_quad_ring(q, o0, o1, r1f, r0f, RING_CX, RING_CY, spin_z, &kt, blade_out);
-            q = emit_vm_quad_ring(q, r0f, r1f, n1, n0, RING_CX, RING_CY, spin_z, &kt, i == 4 ? edge_hi : blade_in);
-            q = emit_vm_quad_ring(q, r0b, r1b, o1, o0, RING_CX, RING_CY, spin_z, &kt, blade_out);
-            q = emit_vm_quad_ring(q, n0, n1, r1b, r0b, RING_CX, RING_CY, spin_z, &kt, blade_in);
+            q = emit_vm_tri_ring(q, r0, r1, n1, RX, RY, spin_z, &rt, ca);
+            q = emit_vm_tri_ring(q, r0, n1, n0, RX, RY, spin_z, &rt, cb);
+            q = emit_vm_quad_ring(q, o0, o1, r1, r0, RX, RY, spin_z, &rt, ce);
         }
-
-        /* Punta afilada en garra mirando hacia atras */
-        Vec3 oL = v3(bo[5][0], bo[5][1], 0.0f);
-        Vec3 nL = v3(bi[5][0], bi[5][1], 0.0f);
-        Vec3 rLf = v3(oL.x * 0.58f + nL.x * 0.42f, oL.y * 0.58f + nL.y * 0.42f,  0.0032f);
-        Vec3 rLb = v3(rLf.x, rLf.y, -0.0032f);
-        q = emit_vm_tri_ring(q, oL, tip, rLf, RING_CX, RING_CY, spin_z, &kt, blade_out);
-        q = emit_vm_tri_ring(q, rLf, tip, nL, RING_CX, RING_CY, spin_z, &kt, edge_hi);
-        q = emit_vm_tri_ring(q, rLb, tip, oL, RING_CX, RING_CY, spin_z, &kt, blade_out);
-        q = emit_vm_tri_ring(q, nL, tip, rLb, RING_CX, RING_CY, spin_z, &kt, edge_hi);
+        Vec3 oL = v3(bo[5][0], bo[5][1], KZ);
+        Vec3 nL = v3(bi[5][0], bi[5][1], KZ);
+        Vec3 rL = v3(oL.x * 0.52f + nL.x * 0.48f, oL.y * 0.52f + nL.y * 0.48f, KZ - 0.004f);
+        q = emit_vm_tri_ring(q, oL, tip, rL, RX, RY, spin_z, &rt, edge_hi);
+        q = emit_vm_tri_ring(q, rL, tip, nL, RX, RY, spin_z, &rt, blade_lt);
     }
 
     return q;
@@ -1040,178 +1159,4 @@ static void update_player(Player *p, const PadInput *in, float dt, float time_s)
     p->yaw   += (p->yaw_target - p->yaw) * cam_k;
     p->pitch += (p->pitch_target - p->pitch) * cam_k;
     float yaw_rate = (p->yaw - prev_yaw) / (dt > 0.0001f ? dt : 0.016f);
-    p->yaw_lag += (yaw_rate - p->yaw_lag) * clampf(10.0f * dt, 0.0f, 1.0f);
-
-    /* Acumulador fijo de 100 Hz (sin micro-tirones) */
-    p->accum += dt;
-    if (p->accum > 0.06f) p->accum = 0.06f;
-    while (p->accum >= HL_FIXED_DT) {
-        p->prev_pos = p->pos;
-        pm_step_100hz(p, in, HL_FIXED_DT);
-        p->accum -= HL_FIXED_DT;
-    }
-    float alpha = p->accum / HL_FIXED_DT;
-    p->render_pos = v3(
-        p->prev_pos.x + (p->pos.x - p->prev_pos.x) * alpha,
-        p->prev_pos.y + (p->pos.y - p->prev_pos.y) * alpha,
-        p->prev_pos.z + (p->pos.z - p->prev_pos.z) * alpha
-    );
-}
-
-/* ============================================================================
- * Render de un frame completo a 60 FPS
- * ============================================================================ */
-static qword_t *render_scene(qword_t *q, const Player *p, float time_s) {
-    /* 1. Pintar cielo surf + limpiar Z-Buffer completo a 0 */
-    q = emit_test(q, 1 /* ZTE */, 1 /* ALWAYS */);
-    q = emit_rect_2d(q, 0.0f, 0.0f, (float)SCREEN_W, (float)SCREEN_H * 0.56f,
-                     (ColorRGB){ 28,  78, 152}, (ColorRGB){132, 194, 236}, 0x80, 0);
-    q = emit_rect_2d(q, 0.0f, (float)SCREEN_H * 0.56f, (float)SCREEN_W, (float)SCREEN_H * 0.44f,
-                     (ColorRGB){132, 194, 236}, (ColorRGB){ 62, 108, 154}, 0x80, 0);
-    q = flush_batch(q, 0);
-
-    /* 2. Activar Z-Test GEQUAL para el mundo 3D */
-    q = emit_test(q, 1 /* ZTE */, 2 /* GEQUAL */);
-
-    Vec3 sun_dir = v3_norm(v3(0.45f, 0.80f, -0.38f));
-
-    for (int i = 0; i < g_world_tri_count; i++) {
-        const Tri3D *tri = &g_world_tris[i];
-
-        Vec3 c0 = v3_rot_z(v3_rot_x(v3_rot_y(v3_sub(tri->v0, p->render_pos), -p->yaw), -p->pitch), -p->bank * 0.35f);
-        Vec3 c1 = v3_rot_z(v3_rot_x(v3_rot_y(v3_sub(tri->v1, p->render_pos), -p->yaw), -p->pitch), -p->bank * 0.35f);
-        Vec3 c2 = v3_rot_z(v3_rot_x(v3_rot_y(v3_sub(tri->v2, p->render_pos), -p->yaw), -p->pitch), -p->bank * 0.35f);
-
-        if (c0.z < NEAR_CLIP && c1.z < NEAR_CLIP && c2.z < NEAR_CLIP) continue;
-        if (c0.z > FAR_CLIP && c1.z > FAR_CLIP && c2.z > FAR_CLIP) continue;
-
-        float shade = 1.0f;
-        if (!tri->emissive) {
-            Vec3 n = v3_norm(v3_cross(v3_sub(tri->v1, tri->v0), v3_sub(tri->v2, tri->v0)));
-            float ndl = v3_dot(n, sun_dir);
-            if (ndl < 0.0f) ndl = 0.0f;
-            shade = 0.45f + 0.55f * ndl;
-        }
-        q = emit_cam_tri(q, c0, c1, c2, tri->c, shade, 0, 1);
-    }
-
-    float speed = sqrtf(p->vel.x * p->vel.x + p->vel.y * p->vel.y + p->vel.z * p->vel.z);
-
-    /* 3. Karambit CS2 flotando sin manos (en banda Z delantera) */
-    q = render_knife_and_hands(q, time_s, speed, p->bank, p->yaw_lag, p->slash_t, p->inspect_t);
-    q = flush_batch(q, 0);
-
-    /* 4. HUD minimalista CS 1.6 (mira verde + barra de velocidad) */
-    q = emit_test(q, 1, 1 /* ALWAYS */);
-    ColorRGB ch_c = { 76, 255, 118 };
-    float cx = HALF_W, cy = HALF_H;
-    q = emit_rect_2d(q, cx - 9, cy - 1, 6, 2, ch_c, ch_c, 0x80, 0x00FFFFFFU);
-    q = emit_rect_2d(q, cx + 3, cy - 1, 6, 2, ch_c, ch_c, 0x80, 0x00FFFFFFU);
-    q = emit_rect_2d(q, cx - 1, cy - 9, 2, 6, ch_c, ch_c, 0x80, 0x00FFFFFFU);
-    q = emit_rect_2d(q, cx - 1, cy + 3, 2, 6, ch_c, ch_c, 0x80, 0x00FFFFFFU);
-
-    /* Barra inferior de velocidad surf + indicador de contacto surf */
-    float bar_w = clampf(speed * 1.9f, 4.0f, 180.0f);
-    ColorRGB bg_bar = { 18, 24, 34 };
-    ColorRGB fg_bar = p->on_ramp ? (ColorRGB){ 56, 189, 248 } : (ColorRGB){ 245, 158, 11 };
-    ColorRGB pad_c  = g_pad_ready ? (ColorRGB){ 76, 255, 118 } : (ColorRGB){ 245, 158, 11 };
-    q = emit_rect_2d(q, HALF_W - 92, SCREEN_H - 36, 184, 8, bg_bar, bg_bar, 0x80, 0x00FFFFFFU);
-    q = emit_rect_2d(q, HALF_W - 90, SCREEN_H - 34, bar_w, 4, fg_bar, (ColorRGB){252, 211, 77}, 0x80, 0x00FFFFFFU);
-    q = emit_rect_2d(q, HALF_W - 102, SCREEN_H - 35, 6, 6, pad_c, pad_c, 0x80, 0x00FFFFFFU);
-
-    /* Flash suave en borde superior al hacer respawn */
-    if (p->respawn_flash > 0.05f) {
-        ColorRGB rf = { 245, 158, 11 };
-        float fh = 8.0f * p->respawn_flash;
-        q = emit_rect_2d(q, 0.0f, 0.0f, (float)SCREEN_W, fh, rf, rf, 0x80, 0x00FFFFFFU);
-    }
-
-    q = flush_batch(q, 0);
-    return q;
-}
-
-/* ============================================================================
- * main() - Inicializacion GS, VRAM, DMA, DualShock 2 y bucle 60 FPS
- * ============================================================================ */
-int main(int argc, char *argv[]) {
-    (void)argc;
-    (void)argv;
-
-    SifInitRpc(0);
-    dma_channel_initialize(DMA_CHANNEL_GIF, NULL, 0);
-    dma_channel_fast_waits(DMA_CHANNEL_GIF);
-
-    int is_pal = (graph_get_region() == GRAPH_MODE_PAL);
-    SCREEN_W = 640;
-    SCREEN_H = is_pal ? 512 : 448;
-    HALF_W = (float)SCREEN_W * 0.5f;
-    HALF_H = (float)SCREEN_H * 0.5f;
-    OFF_X  = 2048.0f - HALF_W;
-    OFF_Y  = 2048.0f - HALF_H;
-    FOCAL  = is_pal ? 510.0f : 460.0f;
-
-    /* Doble framebuffer 32-bit + Z-buffer 24-bit en 4MB VRAM */
-    framebuffer_t fb[2];
-    for (int i = 0; i < 2; i++) {
-        fb[i].width   = SCREEN_W;
-        fb[i].height  = SCREEN_H;
-        fb[i].mask    = 0;
-        fb[i].psm     = GS_PSM_32;
-        fb[i].address = graph_vram_allocate(SCREEN_W, SCREEN_H, GS_PSM_32, GRAPH_ALIGN_PAGE);
-    }
-
-    zbuffer_t zb;
-    zb.enable  = DRAW_ENABLE;
-    zb.mask    = 0;
-    zb.method  = ZTEST_METHOD_GREATER_EQUAL;
-    zb.zsm     = GS_PSMZ_24;
-    zb.address = graph_vram_allocate(SCREEN_W, SCREEN_H, GS_PSMZ_24, GRAPH_ALIGN_PAGE);
-
-    packet_t *packets[2];
-    packets[0] = packet_init(PACKET_QWORDS, PACKET_NORMAL);
-    packets[1] = packet_init(PACKET_QWORDS, PACKET_NORMAL);
-
-    graph_initialize(fb[0].address, SCREEN_W, SCREEN_H, GS_PSM_32, 0, 0);
-    graph_set_framebuffer_filtered(fb[0].address, SCREEN_W, GS_PSM_32, 0, 0);
-    graph_enable_output();
-
-    init_ps2_pad();
-    build_surf_world();
-
-    Player player;
-    reset_player(&player); /* 100% motor real CS 1.6 GoldSrc desde el primer frame */
-
-    float dt = is_pal ? (1.0f / 50.0f) : (1.0f / 60.0f);
-    float time_s = 0.0f;
-    int cur = 0;
-
-    for (;;) {
-        PadInput pad;
-        poll_ps2_pad(&pad);
-        update_player(&player, &pad, dt, time_s);
-        time_s += dt;
-
-        packet_t *pkt = packets[cur];
-        qword_t *q = pkt->data;
-
-        q = draw_setup_environment(q, 0, &fb[cur], &zb);
-        q = render_scene(q, &player, time_s);
-        q = draw_finish(q);
-
-        /* Enviar frame por DMA al GIF */
-        dma_channel_wait(DMA_CHANNEL_GIF, 0);
-        dma_channel_send_normal(DMA_CHANNEL_GIF, pkt->data, (int)(q - pkt->data), 0, 0);
-        draw_wait_finish();
-
-        /* Sincronizacion vertical clavada (60 Hz NTSC / 50 Hz PAL) */
-        graph_wait_vsync();
-        graph_set_framebuffer_filtered(fb[cur].address, SCREEN_W, GS_PSM_32, 0, 0);
-
-        cur ^= 1;
-    }
-
-    packet_free(packets[0]);
-    packet_free(packets[1]);
-    SleepThread();
-    return 0;
-}
+    p->yaw_lag += (yaw_rate - p-
